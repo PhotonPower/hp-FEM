@@ -50,3 +50,23 @@ def test_axisymmetric_solid_cylinder_with_a_source():
     for r in (0.0, 0.4, 1.1):
         exact = t_b + q * (b * b - r * r) / (4 * kappa)
         assert abs(hpfem.evaluate_h1(h1, t, locator, [r, 0.3]).real - exact) < 1e-9 * exact
+
+
+def test_thermal_wave_of_a_modulated_flux():
+    """Time-harmonic heating (#168): a flux q on a long strip, theta(0) = q / (kappa sigma) with
+    sigma = (1 - i)/mu, mu = sqrt(2 kappa / (rho c omega)): |theta(0)| = q mu / (kappa sqrt 2),
+    phase 45 degrees."""
+    kappa, rho_c, omega, flux = 2.0, 4.0, 1.0, 3.0  # mu = 1
+    mesh = hpfem.rectangle(48, 1, [0.0, 0.0], [12.0, 0.2])
+    h1 = hpfem.DofMap2D(mesh, 4)
+    setup = hpfem.ThermalSetup()
+    setup.background_conductivity = kappa
+    setup.background_heat_capacity = rho_c
+    setup.angular_frequency = omega
+    setup.heat_flux = {hpfem.box_tag.X_MIN: flux}
+    setup.fixed_temperature = [(hpfem.box_tag.X_MAX, 0.0)]
+    t = hpfem.Thermal2D(h1, setup).solve(np.zeros(h1.num_dofs))
+    theta = hpfem.evaluate_h1(h1, t, hpfem.PointLocator2D(mesh), [0.0, 0.1])
+    sigma = (1 - 1j) / 1.0
+    assert abs(theta - flux / (kappa * sigma)) < 1e-5 * abs(theta)
+    assert abs(np.angle(theta) - np.pi / 4) < 1e-5

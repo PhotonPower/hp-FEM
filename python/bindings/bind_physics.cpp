@@ -474,6 +474,9 @@ void bind_physics_dim(py::module_& m) {
       .def("total_power", &Thermal<Dim>::total_power, py::arg("q"), Release(),
            "integral of source coefficients q [W] (3D), [W/m] (2D), [W/rad] (axisymmetric)")
       .def_property_readonly("axisymmetric", &Thermal<Dim>::axisymmetric)
+      .def("heat_capacity", &Thermal<Dim>::heat_capacity, py::arg("cell"))
+      .def("capacity_matrix", &Thermal<Dim>::capacity_matrix, Release(),
+           "C_ij = int rho c phi_i phi_j (axisymmetric: with r)")
       .def("convection_matrix", &Thermal<Dim>::convection_matrix, Release(),
            "H_ij = int h phi_i phi_j over the convection facets")
       .def("boundary_load", &Thermal<Dim>::boundary_load, Release(),
@@ -1485,6 +1488,11 @@ void bind_physics(py::module_& m) {
       .def_readwrite("axisymmetric", &physics::ThermalSetup::axisymmetric,
                      "meridian x = r >= 0, y = z with the weight r (per radian)")
       .def_readwrite("axis_tag", &physics::ThermalSetup::axis_tag)
+      .def_readwrite("angular_frequency", &physics::ThermalSetup::angular_frequency,
+                     "omega [rad/s] of a time-harmonic heating (e^(-i omega t)); 0: steady")
+      .def_readwrite("background_heat_capacity", &physics::ThermalSetup::background_heat_capacity,
+                     "rho c [J/(m^3 K)] of unlisted cells")
+      .def_readwrite("heat_capacity", &physics::ThermalSetup::heat_capacity, "cell tag -> rho c")
       .def_readwrite("solver", &physics::ThermalSetup::solver)
       .def_readwrite("extra_quadrature_order", &physics::ThermalSetup::extra_quadrature_order);
   py::class_<physics::ResonantMode>(m, "ResonantMode",

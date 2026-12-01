@@ -210,7 +210,9 @@ Discover at runtime:
   (h, T_inf)}`; a varying flux (an irradiance) as `.flux_load(tag, hpfem.GridField2D(axes,
   values) or callable)` added to the load of `.solve_load`; `.total_boundary_power()`.
   Axisymmetric: `axisymmetric=True`, `axis_tag` (meridian x = r ≥ 0, per radian); its temperature
-  goes into `ElasticitySetup2D.temperature` of the axisymmetric elasticity.
+  goes into `ElasticitySetup2D.temperature` of the axisymmetric elasticity. Modulated heating:
+  `angular_frequency` (ω, e^(−iωt)) with `heat_capacity={tag: ρc}` / `background_heat_capacity` →
+  the complex amplitude θ (diffusion length √(2κ/(ρc ω)) must be resolved).
 - `hpfem.ThermoOpticalSetup2D()` (`optical` = ScatteringSetup2D, `thermal` = ThermalSetup,
   `thermo_optic={tag: dε/dT}`, `tolerance`) + `hpfem.ThermoOptical2D(nd, h1, setup).solve()` →
   state (`temperature`, `materials`, `absorbed_power`, `converged`).

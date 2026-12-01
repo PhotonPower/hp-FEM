@@ -2,6 +2,19 @@
 All notable changes to this project are documented here (Keep a Changelog, SemVer).
 
 ## [Unreleased]
+### Added
+- Time-harmonic heat conduction (RTT-Fusion #168): `ThermalSetup::angular_frequency` (ω, convention
+  e^(−iωt)) with `heat_capacity` (ρc by cell tag) and `background_heat_capacity`; the solution is
+  the complex amplitude θ of T = T̄ + Re(θ e^(−iωt)), the system K − iω C + H with the heat
+  capacity matrix `Thermal::capacity_matrix`. With the boundary flux and convection (#166) and the
+  axisymmetric form (#167); the amplitude goes into the elasticity as a complex temperature. ω = 0
+  is the steady problem. Tests: the thermal wave of a surface flux (amplitude q μ/(κ√2), 45°), a
+  plate, two layers, a small disc on a half space against the point source, the complex
+  temperature through the elasticity; theory in `docs/theory/multiphysics.md`.
+### Fixed
+- The boundary condition of #166 was described with the inward normal; it is
+  κ ∂T/∂n = q_s − h (T − T∞) with the outward normal (q_s the heat flowing in) – the code was
+  right (header, theory).
 
 ## [0.7.0] — 2026-12-01
 ### Added
