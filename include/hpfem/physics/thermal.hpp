@@ -5,8 +5,13 @@
 /// |E|^2 @f$ [W/m³] of a time-harmonic field (convention exp(−iωt), lossy media have
 /// Im εr > 0) is interpolated into the H1 space on the same mesh and drives
 /// @f$ -\nabla\cdot(\kappa\nabla T) = q @f$ with the thermal conductivity κ [W/(m K)] per
-/// material tag, fixed temperatures on tagged facets (Dirichlet) and adiabatic walls
-/// elsewhere (natural). SI units: T in K. See docs/theory/multiphysics.md.
+/// material tag, fixed temperatures on tagged facets (Dirichlet), a heat flux into the body and a
+/// convective transfer on tagged facets, @f$ \kappa\,\partial T/\partial n = q_s - h (T -
+/// T_\infty) @f$ with n the inward normal (Neumann / Robin), and adiabatic walls elsewhere
+/// (natural). Axisymmetric problems (Dim = 2) live on the meridian (x = r ≥ 0, y = z) with the
+/// weight r: powers and loads are per radian. SI units: T in K. See
+/// docs/theory/multiphysics.md.
+#include <functional>
 #include <map>
 #include <utility>
 #include <vector>
@@ -16,6 +21,7 @@
 #include "hpfem/fespace/dof_map.hpp"
 #include "hpfem/materials/material.hpp"
 #include "hpfem/mesh/mesh.hpp"
+#include "hpfem/physics/grid_field.hpp"
 #include "hpfem/solvers/linear_solver.hpp"
 
 namespace hpfem::physics {
@@ -48,6 +54,18 @@ struct ThermalSetup {
   Real background_conductivity = 1.0;      ///< κ [W/(m K)] of untagged / unlisted cells
   std::map<mesh::Tag, Real> conductivity;  ///< κ by cell tag
   std::vector<std::pair<mesh::Tag, Real>> fixed_temperature;  ///< facet tag → T [K]
+  /// Heat flux into the body q_s [W/m²] by boundary facet tag (an absorbed irradiance; a flux
+  /// that varies along the facets: `Thermal::flux_load`).
+  std::map<mesh::Tag, Real> heat_flux;
+  /// Convective transfer by boundary facet tag → (h [W/(m² K)], T∞ [K]): the flux
+  /// −h (T − T∞) into the body. With h > 0 the problem needs no fixed temperature.
+  std::map<mesh::Tag, std::pair<Real, Real>> convection;
+  /// Axisymmetric heat conduction (Dim = 2): the mesh is the meridian x = r ≥ 0, y = z, the
+  /// forms carry the weight r, sources, loads and powers are per radian (×2π for the body).
+  /// On the axis the natural condition ∂T/∂r = 0 holds; `axis_tag` (facets on r = 0) is only
+  /// checked.
+  bool axisymmetric = false;
+  mesh::Tag axis_tag = mesh::kNoTag;  ///< facets on the axis r = 0 (axisymmetric)
   solvers::DirectSolverBackend solver = solvers::DirectSolverBackend::kAuto;
   int extra_quadrature_order = 2;
 };
@@ -57,27 +75,56 @@ struct ThermalSetup {
 template <int Dim>
 class Thermal {
  public:
-  /// @throws InvalidArgument for a non-positive conductivity.
+  /// @throws InvalidArgument for a non-positive conductivity, a negative or non-finite
+  ///         transfer coefficient, a non-finite flux or ambient temperature, a flux, convection or
+  ///         axis tag that no boundary facet carries, an axisymmetric problem in 3D, or an
+  ///         axisymmetric mesh with r < 0 or axis facets off r = 0.
   Thermal(const fespace::DofMap<Dim>& dofs, ThermalSetup setup);
+  /// True for the axisymmetric problem (Dim = 2 and `ThermalSetup::axisymmetric`).
+  [[nodiscard]] bool axisymmetric() const noexcept { return Dim == 2 && setup_.axisymmetric; }
   [[nodiscard]] const fespace::DofMap<Dim>& dofs() const noexcept { return *dofs_; }
   [[nodiscard]] const ThermalSetup& setup() const noexcept { return setup_; }
   /// κ of a cell.
   [[nodiscard]] Real conductivity(Index cell) const;
   /// Stiffness @f$ K_{ij} = \int\kappa\nabla\phi_i\cdot\nabla\phi_j @f$ and mass
   /// @f$ M_{ij} = \int\phi_i\phi_j @f$ of the space.
+  /// (Axisymmetric: both with the weight r.) The stiffness excludes the convection.
   [[nodiscard]] SparseMatrix stiffness() const;
   [[nodiscard]] SparseMatrix mass() const;
+  /// Convection matrix @f$ H_{ij} = \int_{\Gamma_R} h\,\phi_i\phi_j @f$ over the facets of
+  /// `ThermalSetup::convection` (axisymmetric: r ds).
+  [[nodiscard]] SparseMatrix convection_matrix() const;
+  /// Load of the setup's boundary terms, @f$ b_i = \int_{\Gamma_N} q_s\phi_i +
+  /// \int_{\Gamma_R} h T_\infty\phi_i @f$ (axisymmetric: r ds).
+  [[nodiscard]] Vector boundary_load() const;
+  /// Load @f$ b_i = \int_{\Gamma} q_s(x)\,\phi_i @f$ of a heat flux q_s(x) [W/m²] into the
+  /// body on the facets with `tag` (axisymmetric: r ds), e.g. an absorbed irradiance; add it to
+  /// the load of `solve_load`. The sum of its vertex entries is the power it brings [W] (3D),
+  /// [W/m] (2D), [W/rad] (axisymmetric).
+  /// @throws InvalidArgument if no boundary facet carries `tag`.
+  [[nodiscard]] Vector flux_load(mesh::Tag tag,
+                                 const std::function<Real(const Point<Dim>&)>& heat_flux) const;
+  /// As above for a flux sampled on a regular grid (interpolated linearly, metres).
+  [[nodiscard]] Vector flux_load(mesh::Tag tag, const GridField<Dim>& heat_flux) const;
+  /// Power of the setup's heat fluxes @f$ \int_{\Gamma_N} q_s @f$ [W] (3D), [W/m] (2D),
+  /// [W/rad] (axisymmetric).
+  [[nodiscard]] Real total_boundary_power() const;
   /// Temperature coefficients for the source coefficients `q` on the same map: solves
-  /// @f$ K T = M q @f$ with the fixed temperatures eliminated. @throws InvalidArgument if
-  /// `q` does not match the map.
+  /// @f$ (K + H) T = M q + b_\Gamma @f$ (`boundary_load`) with the fixed temperatures
+  /// eliminated. @throws InvalidArgument if `q` does not match the map.
   [[nodiscard]] Vector solve(const Vector& q) const;
-  /// Temperature for an assembled load @f$ b_i = \int\phi_i q @f$ (`absorbed_power_load`).
+  /// Temperature for an assembled load @f$ b_i = \int\phi_i q @f$ (`absorbed_power_load`,
+  /// `flux_load`), plus the setup's boundary terms (`boundary_load`, `convection_matrix`).
   [[nodiscard]] Vector solve_load(const Vector& load) const;
-  /// Total heat input @f$ \int q @f$ [W] (3D) or [W/m] (2D) of source coefficients `q`
-  /// (the mass matrix against the coefficients of the constant 1).
+  /// Total heat input @f$ \int q @f$ [W] (3D), [W/m] (2D) or [W/rad] (axisymmetric) of source
+  /// coefficients `q` (the mass matrix against the coefficients of the constant 1).
   [[nodiscard]] Real total_power(const Vector& q) const;
 
  private:
+  /// ds of a surface point: its weight, times r when axisymmetric.
+  [[nodiscard]] Real surface_measure(Real weight, const Point<Dim>& x) const;
+  /// Order of the surface rules: 2 p_max plus the extra order (plus 1 for the weight r).
+  [[nodiscard]] int surface_order() const;
   const fespace::DofMap<Dim>* dofs_;
   ThermalSetup setup_;
 };

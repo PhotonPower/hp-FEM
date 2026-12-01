@@ -53,9 +53,44 @@ symmetrically), leaves the other walls adiabatic (natural condition) and solves 
 direct solver backends. On a locally refined mesh the H1 hanging-node constraints are
 applied before the elimination, as in the scattering problem. `solve(q)` takes source
 coefficients on the same map (load $Mq$), `solve_load(b)` an assembled load such as the
-absorbed power, `total_power(q)` integrates source coefficients. Convective (Robin) walls
-and temperature-dependent material data follow with the feedback loop of the next
-roadmap item.
+absorbed power, `total_power(q)` integrates source coefficients. Temperature-dependent material
+data follow with the feedback loop of the next roadmap item.
+
+### Heat flux and convection on the boundary
+
+On tagged boundary facets $\Gamma_N$ a heat flux into the body and a convective transfer act,
+
+$$
+\kappa\,\partial_{n} T = q_s(x) - h\,(T - T_\infty) \quad\text{on } \Gamma_N
+\qquad (n \text{ the inward normal}),
+$$
+
+in the weak form $\int_\Omega \kappa\nabla T\cdot\nabla v + \int_{\Gamma_N} h\,T v =
+\int_\Omega q v + \int_{\Gamma_N} (q_s + h T_\infty)\,v$: the convection matrix
+$H_{ij} = \int h\,\phi_i\phi_j$ (`convection_matrix`) joins the stiffness, the boundary load
+(`boundary_load`, constant $q_s$ and $h$ per tag from `ThermalSetup::heat_flux`,
+`::convection`) the right-hand side; a flux that varies along the facets – an absorbed
+irradiance – is the load `flux_load(tag, q_s)` of a function or a `GridField`, added to the load
+of `solve_load`. The surface rules are those of the traction loads of the elasticity
+(`surface_quadrature`, order $2p_{\max}$ + extra). With $h > 0$ the problem is well posed
+without a fixed temperature. A flux absorbed in a thin layer enters as $q_s$, so the mesh need not
+resolve the penetration depth. `total_boundary_power` is $\int_{\Gamma_N} q_s$.
+
+### Axisymmetric heat conduction
+
+With `ThermalSetup::axisymmetric` the 2D mesh is the meridian $(r, z)$, $r \ge 0$, and every
+form carries the weight $r$ (per radian):
+
+$$
+\int \kappa\,\nabla T\cdot\nabla v\; r\,dr\,dz + \int_{\Gamma_N} h\,T v\; r\,ds =
+\int q\,v\; r\,dr\,dz + \int_{\Gamma_N} (q_s + h T_\infty)\,v\; r\,ds .
+$$
+
+On the axis the natural condition $\partial T/\partial r = 0$ holds (the weight vanishes there);
+`axis_tag` names the axis facets for a check. Powers, loads and `total_power` are per radian
+(×2π for the body). The quadrature order is raised by one for the weight. The temperature lives
+on the same map as the axisymmetric elasticity, whose thermal strain takes it directly
+(`ElasticitySetup::temperature`).
 
 ## Feedback: temperature-dependent permittivity
 
@@ -104,6 +139,23 @@ combines light trapping, generation profile and heating of a textured silicon ce
 A thermal problem on the optical mesh is usually over-resolved in the metal and
 under-resolved far away — the optical PML region has no thermal meaning and is simply part
 of the conducting domain (the heat sink is wherever the fixed temperature is set).
+
+**Verification of the boundary terms and the axisymmetric form.**
+`tests/unit/physics/test_thermal_boundary.cpp`: a strip with a flux $q_s$ at $x = 0$ and
+$T = T_0$ at $x = L$ has $T = T_0 + q_s(L - x)/\kappa$ exactly (also on a hanging-node mesh), the
+power of the flux equals $q_s$ times the width and equals what the fixed temperature takes out;
+the same strip cooled by convection at $x = L$ (no fixed temperature) has $T(L) = T_\infty +
+q_s/h$, $T(0) = T(L) + q_s L/\kappa$ exactly; a flux on a constant `GridField` gives the load of
+the constant flux, $q_s = 3x^2$ integrates to 1. Axisymmetric: a uniform flux on a disc of radius
+$a$ on a half space (truncated at $200a$) gives the centre temperature $q_s a/\kappa$ and the mean
+over the disc $8 q_s a/(3\pi\kappa)$ to 0.5 % (Carslaw & Jaeger, *Conduction of Heat in Solids*,
+the disc source on a semi-infinite solid); radial conduction in a hollow cylinder,
+$T = T_a + (T_b - T_a)\ln(r/a)/\ln(b/a)$, converges at $p + 1$ in $L^2$ and $p$ in $H^1$; a solid
+cylinder with a uniform source, $T = T_b + q(b^2 - r^2)/(4\kappa)$, is exact for $p = 2$ (the
+axis inside) and its power per radian is $q b^2 H/2$; a ball, $T = q(R^2 - \rho^2)/(6\kappa)$, to
+$2\cdot 10^{-4}$ on the curved meridian; a ball at a uniform temperature from `Thermal` expands
+freely in the axisymmetric elasticity, $u = \alpha\,\Delta T\,x$; setup errors (unknown tags, $h <
+0$, axis facets off $r = 0$, $r < 0$, an axisymmetric 3D problem).
 
 **Verification.** `tests/unit/physics/test_thermal.cpp`: a uniform field in a lossy block
 gives the expected density, the vertex sum of the load equals `absorbed_power` to

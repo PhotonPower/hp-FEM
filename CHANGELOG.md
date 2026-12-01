@@ -2,6 +2,20 @@
 All notable changes to this project are documented here (Keep a Changelog, SemVer).
 
 ## [Unreleased]
+### Added
+- Heat flux and convection on the boundary of `physics::Thermal` (RTT-Fusion #166):
+  `ThermalSetup::heat_flux` (q_s [W/m²] by facet tag) and `::convection` (h, T∞ by facet tag),
+  the boundary condition κ ∂T/∂n = q_s − h (T − T∞); a flux that varies along the facets – an
+  absorbed irradiance – as `Thermal::flux_load(tag, q_s)` of a function or a `GridField`;
+  `convection_matrix`, `boundary_load`, `total_boundary_power`. With h > 0 no fixed temperature
+  is needed. Python: the same on `ThermalSetup`, `Thermal2D/3D`.
+- Axisymmetric heat conduction (RTT-Fusion #167): `ThermalSetup::axisymmetric` and `axis_tag`
+  as in `ElasticitySetup`, the meridian with the weight r (per radian); the temperature goes
+  straight into the axisymmetric elasticity's thermal strain.
+- Tests `test_thermal_boundary` (strip with flux, convection, power balance, grid flux, disc on a
+  half space after Carslaw & Jaeger, hollow cylinder rates, solid cylinder and ball with a
+  source, free thermal expansion through the elasticity, validation); theory in
+  `docs/theory/multiphysics.md`.
 
 ## [0.6.1] — 2026-11-27
 ### Added

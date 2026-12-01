@@ -107,6 +107,11 @@ hpfem_add_test(test_physics unit
   physics/test_sensitivity.cpp
   physics/test_shape_sensitivity.cpp)
 
+# heat flux, convection and axisymmetric heat conduction (RTT-Fusion #166, #167) in their own
+# binary: small to build on their own
+hpfem_add_test(test_thermal_boundary unit
+  physics/test_thermal_boundary.cpp)
+
 # band derivatives (M16 S4) in their own binary, for the same link-size reason as below
 hpfem_add_test(test_band_sensitivity unit
   physics/test_band_sensitivity.cpp)
