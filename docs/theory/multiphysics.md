@@ -62,7 +62,7 @@ On tagged boundary facets $\Gamma_N$ a heat flux into the body and a convective 
 
 $$
 \kappa\,\partial_{n} T = q_s(x) - h\,(T - T_\infty) \quad\text{on } \Gamma_N
-\qquad (n \text{ the inward normal}),
+\qquad (n \text{ the outward normal, } q_s \text{ the heat flowing in}),
 $$
 
 in the weak form $\int_\Omega \kappa\nabla T\cdot\nabla v + \int_{\Gamma_N} h\,T v =
@@ -139,6 +139,38 @@ combines light trapping, generation profile and heating of a textured silicon ce
 A thermal problem on the optical mesh is usually over-resolved in the metal and
 under-resolved far away — the optical PML region has no thermal meaning and is simply part
 of the conducting domain (the heat sink is wherever the fixed temperature is set).
+
+### Time-harmonic heating
+
+A modulated heat input (a chopped laser) with $T = \bar T + \mathrm{Re}(\theta\,e^{-i\omega t})$
+(the convention of the optical solvers) gives for the complex amplitude
+
+$$
+-\nabla\cdot(\kappa\nabla\theta) - i\omega\,\rho c\,\theta = \hat q, \qquad
+\kappa\,\partial_n\theta = \hat q_s - h\,\theta \ \text{on } \Gamma_N, \qquad \theta = 0 \ \text{on }
+\Gamma_D ,
+$$
+
+assembled as $K - i\omega C + H$ with the heat capacity matrix $C_{ij} = \int \rho c\,\phi_i\phi_j$
+(`capacity_matrix`; `ThermalSetup::angular_frequency`, `heat_capacity`,
+`background_heat_capacity`), complex symmetric like the lossy Maxwell operators. The fixed
+temperatures and $T_\infty$ are amplitudes then (usually 0); the mean $\bar T$ is the steady run
+with the mean power on the same mesh. The solution decays and oscillates over the diffusion length
+$\mu = \sqrt{2\kappa/(\rho c\,\omega)}$ (the wavenumber $\sigma = (1 - i)/\mu$): the mesh must
+resolve $\mu$ in every material. At the modulation frequencies of a dilatometer the mechanics is
+quasi-static, and the axisymmetric or 3D elasticity takes the complex amplitude as its
+temperature (the thermal strain $\alpha\theta$; the assembly is complex). $\omega = 0$ is the steady
+problem.
+
+**Verification of the time-harmonic form.** `tests/unit/physics/test_thermal_harmonic.cpp`: the
+thermal wave of a surface flux on a half space (strip cut at $12\mu$),
+$\theta = \hat q_s/(\kappa\sigma)\,e^{-\sigma x}$, $|\theta(0)| = \hat q_s\mu/(\kappa\sqrt 2)$ at
+$45^\circ$, to $10^{-5}$ (Carslaw & Jaeger, periodic surface heating); a plate on a fixed
+temperature, $\theta = \hat q_s \sinh(\sigma(d - x))/(\kappa\sigma\cosh\sigma d)$, to $10^{-7}$ and
+$\omega = 0$ as the steady plate; two layers against the 1D solution of the layered half space (the
+reflection of the effusivities $e = \sqrt{\kappa\rho c}$); a disc of radius $\mu/20$ on a half
+space in the axisymmetric form against the point source $P/(2\pi\kappa R)\,e^{-\sigma R}$ to 1 %; a
+complex uniform amplitude expands freely through the elasticity; setup errors.
 
 **Verification of the boundary terms and the axisymmetric form.**
 `tests/unit/physics/test_thermal_boundary.cpp`: a strip with a flux $q_s$ at $x = 0$ and

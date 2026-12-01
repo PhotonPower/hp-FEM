@@ -7,10 +7,12 @@
 /// @f$ -\nabla\cdot(\kappa\nabla T) = q @f$ with the thermal conductivity κ [W/(m K)] per
 /// material tag, fixed temperatures on tagged facets (Dirichlet), a heat flux into the body and a
 /// convective transfer on tagged facets, @f$ \kappa\,\partial T/\partial n = q_s - h (T -
-/// T_\infty) @f$ with n the inward normal (Neumann / Robin), and adiabatic walls elsewhere
-/// (natural). Axisymmetric problems (Dim = 2) live on the meridian (x = r ≥ 0, y = z) with the
-/// weight r: powers and loads are per radian. SI units: T in K. See
-/// docs/theory/multiphysics.md.
+/// T_\infty) @f$ with n the outward normal (q_s: heat into the body; Neumann / Robin), adiabatic
+/// walls elsewhere (natural). Axisymmetric problems (Dim = 2) live on the meridian (x = r ≥ 0, y =
+/// z) with the weight r: powers and loads are per radian. Time-harmonic heating (RTT-Fusion #168):
+/// with T = T̄ + Re(θ e^(−iωt)) the complex amplitude θ solves −∇·(κ∇θ) − iω ρc θ = q̂ with the same
+/// boundary terms (`ThermalSetup::angular_frequency`, `heat_capacity`); ω = 0 is the steady
+/// problem. SI units: T in K. See docs/theory/multiphysics.md.
 #include <functional>
 #include <map>
 #include <utility>
@@ -66,6 +68,13 @@ struct ThermalSetup {
   /// checked.
   bool axisymmetric = false;
   mesh::Tag axis_tag = mesh::kNoTag;  ///< facets on the axis r = 0 (axisymmetric)
+  /// Angular frequency ω [rad/s] of a time-harmonic heating (convention e^(−iωt)): the solution
+  /// is the complex amplitude θ of T = T̄ + Re(θ e^(−iωt)), the system K − iω C + H with the heat
+  /// capacity matrix C; 0 (default) is the steady problem.
+  Real angular_frequency = 0;
+  /// Volumetric heat capacity ρc [J/(m³ K)] of untagged / unlisted cells (needed for ω > 0).
+  Real background_heat_capacity = 0;
+  std::map<mesh::Tag, Real> heat_capacity;  ///< ρc by cell tag
   solvers::DirectSolverBackend solver = solvers::DirectSolverBackend::kAuto;
   int extra_quadrature_order = 2;
 };
@@ -77,8 +86,10 @@ class Thermal {
  public:
   /// @throws InvalidArgument for a non-positive conductivity, a negative or non-finite
   ///         transfer coefficient, a non-finite flux or ambient temperature, a flux, convection or
-  ///         axis tag that no boundary facet carries, an axisymmetric problem in 3D, or an
-  ///         axisymmetric mesh with r < 0 or axis facets off r = 0.
+  ///         axis tag that no boundary facet carries, an axisymmetric problem in 3D, an
+  ///         axisymmetric mesh with r < 0 or axis facets off r = 0, a negative or non-finite
+  ///         frequency, a negative heat capacity, or ω > 0 with a cell that has no positive heat
+  ///         capacity.
   Thermal(const fespace::DofMap<Dim>& dofs, ThermalSetup setup);
   /// True for the axisymmetric problem (Dim = 2 and `ThermalSetup::axisymmetric`).
   [[nodiscard]] bool axisymmetric() const noexcept { return Dim == 2 && setup_.axisymmetric; }
@@ -86,11 +97,15 @@ class Thermal {
   [[nodiscard]] const ThermalSetup& setup() const noexcept { return setup_; }
   /// κ of a cell.
   [[nodiscard]] Real conductivity(Index cell) const;
+  /// ρc of a cell.
+  [[nodiscard]] Real heat_capacity(Index cell) const;
   /// Stiffness @f$ K_{ij} = \int\kappa\nabla\phi_i\cdot\nabla\phi_j @f$ and mass
   /// @f$ M_{ij} = \int\phi_i\phi_j @f$ of the space.
   /// (Axisymmetric: both with the weight r.) The stiffness excludes the convection.
   [[nodiscard]] SparseMatrix stiffness() const;
   [[nodiscard]] SparseMatrix mass() const;
+  /// Heat capacity matrix @f$ C_{ij} = \int\rho c\,\phi_i\phi_j @f$ (axisymmetric: with r).
+  [[nodiscard]] SparseMatrix capacity_matrix() const;
   /// Convection matrix @f$ H_{ij} = \int_{\Gamma_R} h\,\phi_i\phi_j @f$ over the facets of
   /// `ThermalSetup::convection` (axisymmetric: r ds).
   [[nodiscard]] SparseMatrix convection_matrix() const;
@@ -110,8 +125,9 @@ class Thermal {
   /// [W/rad] (axisymmetric).
   [[nodiscard]] Real total_boundary_power() const;
   /// Temperature coefficients for the source coefficients `q` on the same map: solves
-  /// @f$ (K + H) T = M q + b_\Gamma @f$ (`boundary_load`) with the fixed temperatures
-  /// eliminated. @throws InvalidArgument if `q` does not match the map.
+  /// @f$ (K - i\omega C + H) T = M q + b_\Gamma @f$ (`boundary_load`; C only for ω > 0, then T
+  /// and the sources are complex amplitudes) with the fixed temperatures eliminated.
+  /// @throws InvalidArgument if `q` does not match the map.
   [[nodiscard]] Vector solve(const Vector& q) const;
   /// Temperature for an assembled load @f$ b_i = \int\phi_i q @f$ (`absorbed_power_load`,
   /// `flux_load`), plus the setup's boundary terms (`boundary_load`, `convection_matrix`).

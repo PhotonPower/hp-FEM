@@ -89,6 +89,27 @@ Thermal<Dim>::Thermal(const fespace::DofMap<Dim>& dofs, ThermalSetup setup)
     }
   }
   const auto& mesh = dofs_->mesh();
+  if (!std::isfinite(setup_.angular_frequency) || setup_.angular_frequency < 0) {
+    throw InvalidArgument("Thermal: the angular frequency must be finite and non-negative");
+  }
+  if (!(setup_.background_heat_capacity >= 0) || !std::isfinite(setup_.background_heat_capacity)) {
+    throw InvalidArgument("Thermal: the background heat capacity must be non-negative");
+  }
+  for (const auto& [tag, rho_c] : setup_.heat_capacity) {
+    if (!(rho_c >= 0) || !std::isfinite(rho_c)) {
+      throw InvalidArgument(
+          fmt::format("Thermal: heat capacity of tag {} must be non-negative", tag));
+    }
+  }
+  if (setup_.angular_frequency > 0) {
+    for (Index cell = 0; cell < mesh.num_cells(); ++cell) {
+      if (!(heat_capacity(cell) > 0)) {
+        throw InvalidArgument(fmt::format(
+            "Thermal: time-harmonic heating needs a heat capacity rho c > 0 for cell {} (tag {})",
+            cell, mesh.cell_tag(cell)));
+      }
+    }
+  }
   std::set<mesh::Tag> on_boundary;
   for (const Index f : mesh.boundary_facets()) on_boundary.insert(mesh.facet_tag(f));
   const auto require_boundary = [&](mesh::Tag tag, const char* what) {
@@ -140,6 +161,32 @@ Thermal<Dim>::Thermal(const fespace::DofMap<Dim>& dofs, ThermalSetup setup)
       }
     }
   }
+}
+
+template <int Dim>
+Real Thermal<Dim>::heat_capacity(Index cell) const {
+  const auto it = setup_.heat_capacity.find(dofs_->mesh().cell_tag(cell));
+  return it == setup_.heat_capacity.end() ? setup_.background_heat_capacity : it->second;
+}
+
+template <int Dim>
+SparseMatrix Thermal<Dim>::capacity_matrix() const {
+  return assembly::assemble_h1<Dim>(
+             *dofs_,
+             [this](Index cell) {
+               assembly::ScalarForm<Dim> form;
+               const Real rho_c = heat_capacity(cell);
+               if (axisymmetric()) {
+                 form.reaction = [rho_c](const Point<Dim>& x) {
+                   return Complex{rho_c * x(0), 0.0};
+                 };
+               } else {
+                 form.reaction = [rho_c](const Point<Dim>&) { return Complex{rho_c, 0.0}; };
+               }
+               return form;
+             },
+             setup_.extra_quadrature_order + (axisymmetric() ? 1 : 0))
+      .matrix;
 }
 
 template <int Dim>
@@ -306,6 +353,9 @@ Vector Thermal<Dim>::solve_load(const Vector& load) const {
   SparseMatrix k = stiffness();
   Vector rhs = load;
   if (!setup_.convection.empty()) k += convection_matrix();
+  if (setup_.angular_frequency > 0) {
+    k -= Complex{0.0, setup_.angular_frequency} * capacity_matrix();  // e^(−iωt): −iω ρc θ
+  }
   if (!setup_.heat_flux.empty() || !setup_.convection.empty()) rhs += boundary_load();
   // fixed temperatures on the tagged facets
   std::vector<assembly::DirichletData> parts;
@@ -335,8 +385,14 @@ Vector Thermal<Dim>::solve_load(const Vector& load) const {
   }
   Vector t = solvers::solve_direct(k, rhs, setup_.solver, solvers::Symmetry::kDetect);
   if (constraints) t = constraints->expand(t);
-  log().info("Thermal<{}>: {} DoFs, {} fixed, T in [{:.4g}, {:.4g}] K", Dim, dofs_->num_dofs(),
-             dirichlet.size(), t.real().minCoeff(), t.real().maxCoeff());
+  if (setup_.angular_frequency > 0) {
+    log().info("Thermal<{}>: {} DoFs, {} fixed, omega {:.4g} rad/s, |theta| <= {:.4g} K", Dim,
+               dofs_->num_dofs(), dirichlet.size(), setup_.angular_frequency,
+               t.cwiseAbs().maxCoeff());
+  } else {
+    log().info("Thermal<{}>: {} DoFs, {} fixed, T in [{:.4g}, {:.4g}] K", Dim, dofs_->num_dofs(),
+               dirichlet.size(), t.real().minCoeff(), t.real().maxCoeff());
+  }
   return t;
 }
 
