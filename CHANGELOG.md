@@ -2,6 +2,8 @@
 All notable changes to this project are documented here (Keep a Changelog, SemVer).
 
 ## [Unreleased]
+
+## [0.8.0] — 2026-12-01
 ### Added
 - Time-harmonic heat conduction (RTT-Fusion #168): `ThermalSetup::angular_frequency` (ω, convention
   e^(−iωt)) with `heat_capacity` (ρc by cell tag) and `background_heat_capacity`; the solution is
