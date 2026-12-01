@@ -206,7 +206,11 @@ Discover at runtime:
 - Heat: `hpfem.ThermalSetup()` (`background_conductivity`, `conductivity={tag: k}`,
   `fixed_temperature=[(tag, T)]`) + `hpfem.Thermal2D(h1, setup)`: `.solve(q)` (q = source
   density coeffs), `.solve_load(load)`; optical load from `hpfem.absorbed_power_load(nd, E_total,
-  omega, materials, h1)`.
+  omega, materials, h1)`. Boundary: `heat_flux={tag: q_s}` (W/m² into the body), `convection={tag:
+  (h, T_inf)}`; a varying flux (an irradiance) as `.flux_load(tag, hpfem.GridField2D(axes,
+  values) or callable)` added to the load of `.solve_load`; `.total_boundary_power()`.
+  Axisymmetric: `axisymmetric=True`, `axis_tag` (meridian x = r ≥ 0, per radian); its temperature
+  goes into `ElasticitySetup2D.temperature` of the axisymmetric elasticity.
 - `hpfem.ThermoOpticalSetup2D()` (`optical` = ScatteringSetup2D, `thermal` = ThermalSetup,
   `thermo_optic={tag: dε/dT}`, `tolerance`) + `hpfem.ThermoOptical2D(nd, h1, setup).solve()` →
   state (`temperature`, `materials`, `absorbed_power`, `converged`).

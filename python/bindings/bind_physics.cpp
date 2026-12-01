@@ -472,7 +472,29 @@ void bind_physics_dim(py::module_& m) {
       .def("solve_load", &Thermal<Dim>::solve_load, py::arg("load"), Release(),
            "temperature for an assembled load, e.g. absorbed_power_load")
       .def("total_power", &Thermal<Dim>::total_power, py::arg("q"), Release(),
-           "integral of source coefficients q [W] (3D) or [W/m] (2D)");
+           "integral of source coefficients q [W] (3D), [W/m] (2D), [W/rad] (axisymmetric)")
+      .def_property_readonly("axisymmetric", &Thermal<Dim>::axisymmetric)
+      .def("convection_matrix", &Thermal<Dim>::convection_matrix, Release(),
+           "H_ij = int h phi_i phi_j over the convection facets")
+      .def("boundary_load", &Thermal<Dim>::boundary_load, Release(),
+           "load of the setup's heat fluxes and h T_inf")
+      .def(
+          "flux_load",
+          [](const Thermal<Dim>& t, mesh::Tag tag, const physics::GridField<Dim>& q) {
+            py::gil_scoped_release release;
+            return t.flux_load(tag, q);
+          },
+          py::arg("tag"), py::arg("heat_flux"),
+          "load of a heat flux q_s(x) [W/m^2] into the body on the facets with tag, sampled on "
+          "a GridField; add it to the load of solve_load")
+      .def(
+          "flux_load",
+          [](const Thermal<Dim>& t, mesh::Tag tag,
+             const std::function<Real(const Point<Dim>&)>& q) { return t.flux_load(tag, q); },
+          py::arg("tag"), py::arg("heat_flux"),
+          "load of a heat flux q_s(x) [W/m^2] (a callable of the point) on the facets with tag")
+      .def("total_boundary_power", &Thermal<Dim>::total_boundary_power, Release(),
+           "power of the setup's heat fluxes [W] (3D), [W/m] (2D), [W/rad] (axisymmetric)");
   // --- linear elasticity (ADR-0016, M20) ---
   using physics::Elasticity;
   using physics::ElasticitySetup;
@@ -1450,11 +1472,19 @@ void bind_physics(py::module_& m) {
   py::class_<physics::ThermalSetup>(m, "ThermalSetup",
                                     "Heat-conduction problem: conductivities kappa [W/(m K)] by "
                                     "cell tag and for the background, fixed temperatures [K] "
-                                    "as (facet tag, T) pairs, solver backend")
+                                    "as (facet tag, T) pairs, heat fluxes and convection by "
+                                    "facet tag, axisymmetric meridian, solver backend")
       .def(py::init<>())
       .def_readwrite("background_conductivity", &physics::ThermalSetup::background_conductivity)
       .def_readwrite("conductivity", &physics::ThermalSetup::conductivity)
       .def_readwrite("fixed_temperature", &physics::ThermalSetup::fixed_temperature)
+      .def_readwrite("heat_flux", &physics::ThermalSetup::heat_flux,
+                     "facet tag -> heat flux into the body q_s [W/m^2]")
+      .def_readwrite("convection", &physics::ThermalSetup::convection,
+                     "facet tag -> (h [W/(m^2 K)], T_inf [K])")
+      .def_readwrite("axisymmetric", &physics::ThermalSetup::axisymmetric,
+                     "meridian x = r >= 0, y = z with the weight r (per radian)")
+      .def_readwrite("axis_tag", &physics::ThermalSetup::axis_tag)
       .def_readwrite("solver", &physics::ThermalSetup::solver)
       .def_readwrite("extra_quadrature_order", &physics::ThermalSetup::extra_quadrature_order);
   py::class_<physics::ResonantMode>(m, "ResonantMode",
