@@ -2,6 +2,8 @@
 All notable changes to this project are documented here (Keep a Changelog, SemVer).
 
 ## [Unreleased]
+
+## [0.7.0] — 2026-12-01
 ### Added
 - Heat flux and convection on the boundary of `physics::Thermal` (RTT-Fusion #166):
   `ThermalSetup::heat_flux` (q_s [W/m²] by facet tag) and `::convection` (h, T∞ by facet tag),
